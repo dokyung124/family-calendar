@@ -20,7 +20,12 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif; }
-  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); overscroll-behavior: none; }
+  html, body { overscroll-behavior: none; }  /* 끝까지 당겨도 화면이 출렁이지 않게 */
+  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  body.has-main { padding-top: 0; }  /* 캘린더 화면은 고정된 윗부분이 상단 여백을 대신함 */
+  /* 월 제목·가족 이름·요일 줄: 스크롤해도 맨 위에 고정 */
+  .sticky-top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-top: env(safe-area-inset-top); }
+  .dow-card { margin: 0 8px; background: var(--card); border-radius: var(--radius) var(--radius) 0 0; }
   button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
   input, textarea { font: inherit; }
   .hidden { display: none !important; }
@@ -62,7 +67,7 @@
   .banner button { margin-left: auto; font-weight: 700; color: #7A5600; white-space: nowrap; }
 
   /* ---------- 달력 ---------- */
-  .cal { margin: 0 8px; background: var(--card); border-radius: var(--radius); overflow: hidden; box-shadow: 0 1px 2px rgba(20,30,60,.04); touch-action: pan-y; }
+  .cal { margin: 0 8px; background: var(--card); border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; box-shadow: 0 1px 2px rgba(20,30,60,.04); touch-action: pan-y; }
   /* 옆으로 넘길 때 달력이 밀려 들어오는 효과 */
   .grid.from-right { animation: inR .22s ease-out; }
   .grid.from-left { animation: inL .22s ease-out; }
@@ -190,6 +195,7 @@
 
 <!-- 메인 -->
 <main id="mainView" class="hidden">
+  <div class="sticky-top">
   <header>
     <h2 id="monthTitle"></h2>
     <button class="icon-btn" id="prevBtn" aria-label="이전 달">‹</button>
@@ -198,8 +204,9 @@
   </header>
   <div class="legend" id="legend"></div>
   <div class="banner hidden" id="pushBanner"></div>
+  <div class="dow-card"><div class="dow"><div>일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div>토</div></div></div>
+  </div>
   <div class="cal">
-    <div class="dow"><div>일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div>토</div></div>
     <div class="grid" id="grid"></div>
   </div>
   <div class="daylist">
@@ -390,6 +397,7 @@ const freeColor = () => COLORS.find((c) => !people.some((p) => p.color === c)) |
 
 function show(view) {
   for (const v of ["authView", "profileView", "mainView"]) $(v).classList.toggle("hidden", v !== view);
+  document.body.classList.toggle("has-main", view === "mainView");
 }
 
 // ---------- 시작 ----------
