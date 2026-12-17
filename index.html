@@ -504,7 +504,7 @@ function expand(list, from, to) {
 }
 function repeatLabel(rep, dateStr) {
   const d = parse(dateStr);
-  return { weekly: `매주 ${WEEK[d.getDay()]}요일`, monthly_date: `매월 ${d.getDate()}일`, monthly_last: "매달 말일",
+  return { weekly: `매주 ${WEEK[d.getDay()]}요일`, monthly_date: `매달 ${d.getDate()}일`, monthly_last: "매달 말일",
     yearly: `매년 ${d.getMonth() + 1}월 ${d.getDate()}일` }[rep] || "";
 }
 
@@ -702,7 +702,7 @@ $("scrim").onclick = closeSheets;
 let editingOcc = null; // 반복 일정에서 누른 그 날짜
 function fillRepeatOptions() {
   const date = $("evDate").value || selected, cur = $("evRepeat").value || "none";
-  $("evRepeat").innerHTML = [["none", "반복 안 함"], ["weekly"], ["monthly_date"], ["monthly_last"], ["yearly"]]
+  $("evRepeat").innerHTML = [["none", "반복 안 함"], ["monthly_date"], ["monthly_last"], ["weekly"]]
     .map(([v, l]) => `<option value="${v}">${l || repeatLabel(v, date)}</option>`).join("");
   $("evRepeat").value = cur;
   $("evUntilWrap").classList.toggle("hidden", $("evRepeat").value === "none");
