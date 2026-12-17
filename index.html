@@ -41,6 +41,8 @@
   .field input, .field textarea { width: 100%; padding: 13px 14px; border: 1px solid var(--line); border-radius: 12px;
     background: var(--card); font-size: 16px; color: var(--text); }
   .field input.bad { border-color: var(--sun); }
+  .field select { width: 100%; padding: 13px 38px 13px 14px; border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 16px; color: var(--text);
+    -webkit-appearance: none; appearance: none; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%237A8094' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 14px center; }
   .field textarea { min-height: 70px; resize: none; }
   .field input[type=date], .field input[type=time] { min-height: 48px; min-width: 0; -webkit-appearance: none; appearance: none; text-align: left; }
   .row2 > * { min-width: 0; }
@@ -227,9 +229,12 @@
     <label class="field"><span>날짜</span><input id="evDate" type="date"></label>
     <label class="field"><span>마지막 날 (여러 날일 때)</span><input id="evEnd" type="date"></label>
   </div>
+  <label class="field"><span>반복</span><select id="evRepeat"></select></label>
+  <label class="field hidden" id="evUntilWrap"><span>반복 끝나는 날 (비워 두면 계속)</span><input id="evUntil" type="date"></label>
   <div class="msg" id="evMsg"></div>
   <div class="actions">
     <button class="btn" id="evSave">저장</button>
+    <button class="btn danger hidden" id="evDelOne">이 날만 삭제</button>
     <button class="btn danger hidden" id="evDel">삭제</button>
     <button class="btn gray" id="evCancel">닫기</button>
   </div>
@@ -325,6 +330,8 @@ if (DEMO) {
     { id: "e3", owner_id: "u2", title: "회식", event_date: addDays(t, 2) },
     { id: "e4", owner_id: "u2", title: "출장", event_date: addDays(t, 6), end_date: addDays(t, 8) },
     { id: "e8", owner_id: "u1", title: "가족 여행", event_date: addDays(t, 1), end_date: addDays(t, 4) },
+    { id: "e9", owner_id: "u2", title: "관리비 납부", event_date: addDays(t, -40), repeat: "monthly_last" },
+    { id: "e10", owner_id: "u3", title: "필라테스", event_date: addDays(t, -14), repeat: "weekly", skip_dates: [addDays(t, 7)] },
     { id: "e5", owner_id: "u1", title: "할머니 생신", event_date: addDays(t, 11) },
     { id: "e6", owner_id: "u3", title: "미용실", event_date: t },
     { id: "e7", owner_id: "u1", title: "요가", event_date: addDays(t, -2) },
@@ -337,6 +344,7 @@ if (DEMO) {
     async ipos() { return ipoDemo; },
     async saveEvent(e) { if (e.id) evs = evs.map((x) => (x.id === e.id ? { ...x, ...e } : x)); else evs.push({ ...e, id: "e" + Date.now(), owner_id: "u3" }); },
     async deleteEvent(id) { evs = evs.filter((x) => x.id !== id); },
+    async skipDate(id, day) { const e = evs.find((x) => x.id === id); e.skip_dates = [...(e.skip_dates || []), day]; },
     async signOut() { toast("데모 모드에서는 로그아웃이 없어요"); },
     async saveSubscription() {}, async testPush() { toast("데모 모드에서는 알림을 보낼 수 없어요"); },
   };
@@ -359,13 +367,13 @@ if (DEMO) {
     },
     async events(from, to) {
       return must(await sb.from("events").select("*")
-        .lte("event_date", to).or(`event_date.gte.${from},end_date.gte.${from}`));
+        .lte("event_date", to).or(`event_date.gte.${from},end_date.gte.${from},repeat.not.is.null`));
     },
     async ipos(from, to) {
       return must(await sb.from("ipo_events").select("kind,name,detail,event_date").gte("event_date", from).lte("event_date", to));
     },
     async saveEvent(e) {
-      const row = { title: e.title, event_date: e.event_date, end_date: e.end_date };
+      const row = { title: e.title, event_date: e.event_date, end_date: e.end_date, repeat: e.repeat, repeat_until: e.repeat_until };
       if (e.id) must(await sb.from("events").update(row).eq("id", e.id));
       else {
         const made = must(await sb.from("events").insert({ ...row, owner_id: me.id }).select("id").single());
@@ -374,6 +382,10 @@ if (DEMO) {
       }
     },
     async deleteEvent(id) { must(await sb.from("events").delete().eq("id", id)); },
+    async skipDate(id, day) {
+      const cur = must(await sb.from("events").select("skip_dates").eq("id", id).single());
+      must(await sb.from("events").update({ skip_dates: [...(cur.skip_dates || []), day] }).eq("id", id));
+    },
     async saveSubscription(j) {
       must(await sb.from("push_subscriptions").upsert(
         { user_id: me.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: "endpoint" }));
@@ -387,7 +399,7 @@ if (DEMO) {
 }
 
 // ---------- 상태 ----------
-let me = null, people = [], events = [], ipos = [];
+let me = null, people = [], rawEvents = [], events = [], ipos = []; // rawEvents: 저장된 그대로, events: 반복을 날짜별로 펼친 것
 let cursor = new Date(); cursor.setDate(1);
 let selected = todayStr();
 let editing = null;
@@ -465,6 +477,37 @@ function gridRange() {
   return [ymd(start), ymd(end)];
 }
 
+// ---------- 반복 일정 ----------
+const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+const lastDayOf = (d) => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+/** 이 날 반복 일정이 시작하는지 */
+function occursOn(e, day) {
+  if (!e.repeat) return day === e.event_date;
+  if (day < e.event_date || (e.repeat_until && day > e.repeat_until) || (e.skip_dates || []).includes(day)) return false;
+  const s = parse(e.event_date), d = parse(day);
+  if (e.repeat === "weekly") return daysBetween(e.event_date, day) % 7 === 0;
+  if (e.repeat === "monthly_date") return d.getDate() === s.getDate();   // 31일처럼 없는 달은 건너뜀
+  if (e.repeat === "monthly_last") return d.getDate() === lastDayOf(d);
+  if (e.repeat === "yearly") return d.getMonth() === s.getMonth() && d.getDate() === s.getDate();
+  return false;
+}
+/** 반복 일정을 [from, to] 안의 날짜별 일정으로 펼치기 */
+function expand(list, from, to) {
+  const out = [];
+  for (const e of list) {
+    if (!e.repeat) { out.push(e); continue; }
+    const dur = e.end_date ? daysBetween(e.event_date, e.end_date) : 0;
+    for (let d = e.event_date > addDays(from, -dur) ? e.event_date : addDays(from, -dur); d <= to; d = addDays(d, 1))
+      if (occursOn(e, d)) out.push({ ...e, event_date: d, end_date: dur ? addDays(d, dur) : null, _occ: d });
+  }
+  return out;
+}
+function repeatLabel(rep, dateStr) {
+  const d = parse(dateStr);
+  return { weekly: `매주 ${WEEK[d.getDay()]}요일`, monthly_date: `매월 ${d.getDate()}일`, monthly_last: "매달 말일",
+    yearly: `매년 ${d.getMonth() + 1}월 ${d.getDate()}일` }[rep] || "";
+}
+
 function eventsOn(day) {
   return events
     .filter((e) => e.event_date <= day && (e.end_date || e.event_date) >= day)
@@ -484,7 +527,7 @@ function ipoLabels(day) {
 
 async function refresh() {
   const [from, to] = gridRange();
-  try { people = pastel(await api.profiles()); events = await api.events(from, to); }
+  try { people = pastel(await api.profiles()); rawEvents = await api.events(from, to); events = expand(rawEvents, from, to); }
   catch (e) { toast("불러오기 실패: " + e.message); }
   try { ipos = await api.ipos(from, to); } catch { ipos = []; }
   render();
@@ -566,8 +609,9 @@ function renderDay() {
   const list = eventsOn(selected);
   let html = list.length ? list.map((e) => {
     const range = e.end_date && e.end_date !== e.event_date ? ` · ~${parse(e.end_date).getMonth() + 1}/${parse(e.end_date).getDate()}` : "";
-    return `<div class="item" data-id="${e.id}"><div class="dot" style="background:${colorOf(e)}"></div>
-      <div><div class="t">${esc(e.title)}</div><div class="m">${esc(personOf(e.owner_id).name)}${range}</div></div></div>`;
+    const rp = e.repeat ? ` · 🔁 ${repeatLabel(e.repeat, rawEvents.find((x) => x.id === e.id)?.event_date || e.event_date)}` : "";
+    return `<div class="item" data-id="${e.id}" data-occ="${e._occ || ""}"><div class="dot" style="background:${colorOf(e)}"></div>
+      <div><div class="t">${esc(e.title)}</div><div class="m">${esc(personOf(e.owner_id).name)}${range}${rp}</div></div></div>`;
   }).join("") : `<div class="empty">일정이 없어요. + 버튼으로 추가해 보세요.</div>`;
   // 공모주 상세 (청약마감 먼저, 그다음 상장)
   const ip = ipos.filter((i) => i.event_date === selected).sort((a, b) => a.kind.localeCompare(b.kind));
@@ -583,7 +627,10 @@ $("grid").onclick = (e) => {
   const dt = parse(selected);
   if (dt.getMonth() !== cursor.getMonth()) { cursor = new Date(dt.getFullYear(), dt.getMonth(), 1); refresh(); } else render();
 };
-$("dayItems").onclick = (e) => { const it = e.target.closest(".item"); if (it) openEditor(events.find((x) => String(x.id) === it.dataset.id)); };
+$("dayItems").onclick = (e) => {
+  const it = e.target.closest(".item"); if (!it) return;
+  openEditor(rawEvents.find((x) => String(x.id) === it.dataset.id), it.dataset.occ || null);
+};
 function moveMonth(step) {
   cursor.setMonth(cursor.getMonth() + step);
   const g = $("grid");
@@ -652,14 +699,31 @@ $("scrim").onclick = closeSheets;
 
 // ---------- 일정 추가/수정 ----------
 
-function openEditor(ev) {
-  editing = ev;
-  $("evHead").textContent = ev ? `일정 수정 · ${personOf(ev.owner_id).name}` : "일정 추가";
+let editingOcc = null; // 반복 일정에서 누른 그 날짜
+function fillRepeatOptions() {
+  const date = $("evDate").value || selected, cur = $("evRepeat").value || "none";
+  $("evRepeat").innerHTML = [["none", "반복 안 함"], ["weekly"], ["monthly_date"], ["monthly_last"], ["yearly"]]
+    .map(([v, l]) => `<option value="${v}">${l || repeatLabel(v, date)}</option>`).join("");
+  $("evRepeat").value = cur;
+  $("evUntilWrap").classList.toggle("hidden", $("evRepeat").value === "none");
+}
+$("evDate").onchange = fillRepeatOptions;
+$("evRepeat").onchange = fillRepeatOptions;
+
+function openEditor(ev, occ = null) {
+  editing = ev; editingOcc = ev?.repeat ? occ : null;
+  $("evHead").textContent = ev ? `일정 수정 · ${personOf(ev.owner_id).name}${ev.repeat ? " · 반복 일정" : ""}` : "일정 추가";
   $("evTitle").value = ev?.title || "";
   $("evDate").value = ev?.event_date || selected;
   $("evEnd").value = ev?.end_date || "";
+  $("evRepeat").value = "none"; fillRepeatOptions();
+  $("evRepeat").value = ev?.repeat || "none"; fillRepeatOptions();
+  $("evUntil").value = ev?.repeat_until || "";
   $("evMsg").textContent = "";
   $("evDel").classList.toggle("hidden", !ev);
+  $("evDel").textContent = ev?.repeat ? "반복 일정 전체 삭제" : "삭제";
+  $("evDelOne").classList.toggle("hidden", !editingOcc);
+  if (editingOcc) $("evDelOne").textContent = `이 날(${parse(editingOcc).getMonth() + 1}/${parse(editingOcc).getDate()})만 삭제`;
   openSheet("evSheet");
   if (!ev) setTimeout(() => $("evTitle").focus(), 250);
 }
@@ -668,14 +732,22 @@ $("evSave").onclick = async () => {
   const title = $("evTitle").value.trim(), date = $("evDate").value, end = $("evEnd").value;
   if (!title || !date) { $("evMsg").textContent = "일정 이름과 날짜를 입력해 주세요."; return; }
   if (end && end < date) { $("evMsg").textContent = "마지막 날이 시작 날짜보다 빨라요."; return; }
+  const repeat = $("evRepeat").value === "none" ? null : $("evRepeat").value;
+  const until = repeat && $("evUntil").value ? $("evUntil").value : null;
+  if (until && until < date) { $("evMsg").textContent = "반복 끝나는 날이 시작 날짜보다 빨라요."; return; }
   $("evSave").disabled = true;
   try {
     await api.saveEvent({
-      id: editing?.id, title, event_date: date, end_date: end && end !== date ? end : null,
+      id: editing?.id, title, event_date: date, end_date: end && end !== date ? end : null, repeat, repeat_until: until,
     });
     selected = date; closeSheets(); await refresh(); toast("저장했어요");
   } catch (e) { $("evMsg").textContent = e.message; }
   $("evSave").disabled = false;
+};
+$("evDelOne").onclick = async () => {
+  if (!editing || !editingOcc) return;
+  try { await api.skipDate(editing.id, editingOcc); closeSheets(); await refresh(); toast("이 날 일정만 삭제했어요"); }
+  catch (e) { $("evMsg").textContent = e.message; }
 };
 $("evDel").onclick = async () => {
   if (!editing) return;
