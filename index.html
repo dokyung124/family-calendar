@@ -87,7 +87,7 @@
   .day { min-height: 92px; border-top: 1px solid var(--line); padding: 4px 2px 3px; overflow: hidden; position: relative; }
   .day .num { font-size: 13px; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; margin: 0 auto 2px; }
   .day.out .num { opacity: .35; }
-  .day.sun .num { color: var(--sun); } .day.sat .num { color: var(--sat); }
+  .day.sun .num, .day.holiday .num { color: var(--sun); } .day.sat .num { color: var(--sat); }
   .day.today .num { background: var(--accent); color: #fff; font-weight: 700; }
   .day.sel { background: #F1F4FF; }
   .bar { font-size: 10.5px; line-height: 16px; height: 16px; padding: 0 4px; margin-bottom: 2px; border-radius: 4px; color: #2B3040;
@@ -477,6 +477,25 @@ function gridRange() {
   return [ymd(start), ymd(end)];
 }
 
+// ---------- 공휴일 (우주항공청 월력요항 기준, 일요일처럼 빨간색) ----------
+// 새 해 공휴일이 발표되면(보통 6월) 여기에 추가하면 돼요.
+const HOLIDAYS = {
+  // 2026년
+  "2026-01-01": "신정", "2026-02-16": "설날 연휴", "2026-02-17": "설날", "2026-02-18": "설날 연휴",
+  "2026-03-01": "삼일절", "2026-03-02": "대체공휴일(삼일절)", "2026-05-01": "노동절", "2026-05-05": "어린이날",
+  "2026-05-24": "부처님오신날", "2026-05-25": "대체공휴일(부처님오신날)", "2026-06-03": "지방선거일", "2026-06-06": "현충일",
+  "2026-07-17": "제헌절", "2026-08-15": "광복절", "2026-08-17": "대체공휴일(광복절)",
+  "2026-09-24": "추석 연휴", "2026-09-25": "추석", "2026-09-26": "추석 연휴",
+  "2026-10-03": "개천절", "2026-10-05": "대체공휴일(개천절)", "2026-10-09": "한글날", "2026-12-25": "성탄절",
+  // 2027년
+  "2027-01-01": "신정", "2027-02-06": "설날 연휴", "2027-02-07": "설날", "2027-02-08": "설날 연휴", "2027-02-09": "대체공휴일(설날)",
+  "2027-03-01": "삼일절", "2027-05-01": "노동절", "2027-05-03": "대체공휴일(노동절)", "2027-05-05": "어린이날",
+  "2027-05-13": "부처님오신날", "2027-06-06": "현충일", "2027-07-17": "제헌절", "2027-07-19": "대체공휴일(제헌절)",
+  "2027-08-15": "광복절", "2027-08-16": "대체공휴일(광복절)", "2027-09-14": "추석 연휴", "2027-09-15": "추석", "2027-09-16": "추석 연휴",
+  "2027-10-03": "개천절", "2027-10-04": "대체공휴일(개천절)", "2027-10-09": "한글날", "2027-10-11": "대체공휴일(한글날)",
+  "2027-12-25": "성탄절", "2027-12-27": "대체공휴일(성탄절)",
+};
+
 // ---------- 반복 일정 ----------
 const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 const lastDayOf = (d) => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -583,7 +602,7 @@ function render() {
     let cells = "", tallest = 0;
     days.forEach((d, i) => {
       const dt = parse(d), dow = dt.getDay();
-      const cls = ["day", dt.getMonth() !== month && "out", dow === 0 && "sun", dow === 6 && "sat", d === today && "today", d === selected && "sel"].filter(Boolean).join(" ");
+      const cls = ["day", dt.getMonth() !== month && "out", dow === 0 && "sun", dow === 6 && !HOLIDAYS[d] && "sat", HOLIDAYS[d] && "holiday", d === today && "today", d === selected && "sel"].filter(Boolean).join(" ");
       const shownLanes = used[i].filter((x) => x < MAX_LANES);
       const space = shownLanes.length ? (Math.max(...shownLanes) + 1) * LANE_H : 0;
       const total = used[i].length;
@@ -605,7 +624,7 @@ function render() {
 
 function renderDay() {
   const dt = parse(selected);
-  $("dayTitle").textContent = `${dt.getMonth() + 1}월 ${dt.getDate()}일 ${WEEK[dt.getDay()]}요일`;
+  $("dayTitle").textContent = `${dt.getMonth() + 1}월 ${dt.getDate()}일 ${WEEK[dt.getDay()]}요일${HOLIDAYS[selected] ? " · " + HOLIDAYS[selected] : ""}`;
   const list = eventsOn(selected);
   let html = list.length ? list.map((e) => {
     const range = e.end_date && e.end_date !== e.event_date ? ` · ~${parse(e.end_date).getMonth() + 1}/${parse(e.end_date).getDate()}` : "";
